@@ -1,0 +1,113 @@
+# Configuration for the local speech-to-structured-extraction pipeline.
+#
+# HOW TO ADD MORE QUESTIONS:
+#   Append a new item under `fields:` with:
+#     - id: snake_case key used in the JSON API payload
+#     - label: Human-readable title shown in the UI
+#     - question: Natural language question the model should answer
+#     - type: "extraction" (free-text value) or "choice" (strictly one of `options`)
+#     - required: true or false (determines whether extraction status is "complete")
+#     - options: list of allowed strings (required when type == "choice")
+#     - known_values: optional list of expected proper nouns/places (boosts STT hotwords & LLM spelling, while still allowing unlisted values)
+#     - hint: optional guidance for the model (e.g. formatting or synonyms)
+#   Then click "Reload Schema" in the UI (or POST /api/config/reload) — no code changes needed.
+#
+# HOW TO ENABLE DUTCH LATER:
+#   1. `stt.model` already defaults to multilingual "small" (or switch to "medium" / "large-v3-turbo" for harder Dutch proper nouns).
+#   2. Change `language: en` to `language: null` (auto-detect EN/NL) or `language: nl` (or switch in the UI dropdown).
+#   3. Add common Dutch locations/organisations under `location_or_organisation.known_values` or `vocabulary_hints`.
+
+stt:
+  model: small
+  available_models:
+    - small
+    - small.en
+    - medium
+    - large-v3-turbo
+  language: en
+  device: cpu
+  compute_type: int8
+  vad_filter: true
+
+llm:
+  provider: ollama # Future: "langextract"
+  base_url: http://localhost:11434
+  default_model: qwen3:8b
+  available_models:
+    - qwen3:8b
+    - gemma3:4b
+  temperature: 0.0
+  timeout_seconds: 60
+
+vocabulary_hints:
+  - bedsense
+  - pendant
+  - door sensor
+  - sensor ID
+  - user ID
+  - notifications not arriving
+  - delayed notification
+  - device not working
+
+fields:
+  - id: location_or_organisation
+    label: Location / Organisation
+    question: Which location and or organisation is the call from?
+    type: extraction
+    required: true
+    # Unlike `choice`, `known_values` is a soft hint list: it boosts STT hotwords and helps the LLM
+    # fix minor phonetic misspellings while still allowing any unlisted organisation or Dutch city/town.
+    known_values: []
+      # - Zorggroep Elde Maasduinen
+      # - Amersfoort
+      # - Utrecht
+    hint: >
+      Name of the real care home, hospital, site, city/town, building, or organisation.
+      Never put an unrelated common object or device name here. If the transcript contains a minor
+      STT phonetic misspelling of a known name, normalize to the canonical spelling.
+
+  - id: room
+    label: Room
+    question: What is the room where the issue is?
+    type: extraction
+    required: true
+    hint: >
+      Room number or room name (e.g. "204", "Room 12", "Lounge"). Normalize clearly spoken digits
+      (e.g. "two oh four" -> "204"). Must be a room or physical space, never a sensor type or device.
+      Return null if no room is mentioned.
+
+  - id: sensor_id
+    label: Sensor ID
+    question: What is the sensor ID that is affected?
+    type: extraction
+    required: false
+    hint: Alphanumeric identifier of the affected sensor, if mentioned.
+
+  - id: sensor_type
+    label: Sensor Type
+    question: What is the sensor type?
+    type: choice
+    required: true
+    options:
+      - bedsense
+      - pendant
+      - door sensor
+    hint: Type of sensor experiencing the issue.
+
+  - id: issue
+    label: Issue
+    question: What is the issue?
+    type: choice
+    required: true
+    options:
+      - notifications not arriving
+      - delayed notification
+      - device not working
+    hint: Map natural descriptions to the closest matching issue option only when clearly stated.
+
+  - id: user_id
+    label: User ID
+    question: What is the user ID of the affected user?
+    type: extraction
+    required: true
+    hint: ID or identifier of the affected user/resident.

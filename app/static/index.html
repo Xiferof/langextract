@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Local Voice Information Extractor</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">LE</div>
+        <div>
+          <h1>Voice Information Extractor</h1>
+          <p class="subtitle">Local Speech-to-Text &amp; Structured API Extraction</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div id="health-pill" class="health-pill health-checking" role="status" aria-live="polite">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="health-text">Checking local services…</span>
+        </div>
+
+        <label class="select-group" for="model-select">
+          <span class="select-label">LLM</span>
+          <select id="model-select" name="llm_model">
+            <option value="qwen3:8b">qwen3:8b</option>
+            <option value="gemma3:4b">gemma3:4b</option>
+          </select>
+        </label>
+
+        <button type="button" id="reload-config-btn" class="btn btn-ghost">
+          Reload Schema
+        </button>
+      </div>
+    </header>
+
+    <section id="status-banner" class="status-banner status-idle" role="status" aria-live="polite">
+      <div class="status-icon" id="status-icon" aria-hidden="true">●</div>
+      <div class="status-body">
+        <div class="status-title" id="status-title">Ready to record or analyze a call</div>
+        <div class="status-detail" id="status-detail">
+          Speak into your microphone, upload an audio file, or load a sample conversation to extract structured API data.
+        </div>
+      </div>
+      <div class="status-counter" id="status-counter">0 / 5 required</div>
+    </section>
+
+    <main class="workspace-grid">
+      <!-- Left Column: Audio Capture & Transcript -->
+      <section class="panel" aria-labelledby="capture-heading">
+        <div class="panel-header">
+          <h2 id="capture-heading">1. Live Audio &amp; Transcript</h2>
+          <div class="timing-badges" id="timing-badges">
+            <span class="meta-badge" id="stt-meta">STT: —</span>
+            <span class="meta-badge" id="llm-meta">LLM: —</span>
+          </div>
+        </div>
+
+        <div class="recorder-box">
+          <div class="recorder-actions">
+            <button type="button" id="record-btn" class="btn btn-primary btn-record">
+              <span class="rec-dot" aria-hidden="true"></span>
+              <span id="record-btn-label">Start Recording</span>
+            </button>
+
+            <label class="btn btn-secondary file-upload-btn">
+              <input type="file" id="audio-upload-input" accept="audio/*,.webm,.wav,.mp3,.m4a,.ogg" hidden />
+              Upload Audio
+            </label>
+
+            <button type="button" id="reset-btn" class="btn btn-ghost">Reset</button>
+          </div>
+
+          <div class="meter-row">
+            <div class="meter-track" aria-hidden="true">
+              <div id="mic-level-bar" class="meter-fill"></div>
+            </div>
+            <span id="record-timer" class="record-timer">00:00</span>
+          </div>
+
+          <details class="stt-tuning" open>
+            <summary>STT Tuning (Proper Nouns &amp; Dutch Locations)</summary>
+            <div class="stt-tuning-grid">
+              <div class="tuning-field">
+                <label for="stt-model-select">Whisper Model</label>
+                <select id="stt-model-select" name="stt_model">
+                  <option value="small">small (multilingual)</option>
+                  <option value="small.en">small.en</option>
+                  <option value="medium">medium</option>
+                  <option value="large-v3-turbo">large-v3-turbo</option>
+                </select>
+              </div>
+
+              <div class="tuning-field">
+                <label for="stt-language-select">Spoken Language</label>
+                <select id="stt-language-select" name="stt_language">
+                  <option value="en">English (en)</option>
+                  <option value="auto">Auto-detect (EN/NL)</option>
+                  <option value="nl">Dutch (nl)</option>
+                </select>
+              </div>
+
+              <div class="tuning-field tuning-field-wide">
+                <label for="hotwords-input">Custom Hotwords / Dutch Place Names</label>
+                <input
+                  type="text"
+                  id="hotwords-input"
+                  name="hotwords"
+                  placeholder="Add Dutch locations, care homes, or names (comma-separated)..."
+                  aria-describedby="hotwords-help"
+                />
+                <span id="hotwords-help" class="hint-text">
+                  Boosts Whisper recognition &amp; survives page reloads. Combined with <code>known_values</code> in <code>config/questions.yaml</code>.
+                </span>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <div class="samples-row">
+          <span class="samples-label">Quick tests:</span>
+          <button type="button" id="sample-complete-btn" class="btn btn-chip">
+            Sample: Complete Call
+          </button>
+          <button type="button" id="sample-incomplete-btn" class="btn btn-chip">
+            Sample: Missing Fields
+          </button>
+        </div>
+
+        <div class="transcript-block">
+          <div class="transcript-header">
+            <label for="transcript-input" class="field-heading">Transcript (editable)</label>
+            <span class="hint-text">Single-pass extraction on stop, or edit &amp; re-run</span>
+          </div>
+          <textarea
+            id="transcript-input"
+            rows="8"
+            placeholder="Your spoken call transcript will appear here, or paste a conversation between a service worker and a customer..."
+          ></textarea>
+          <div class="transcript-actions">
+            <button type="button" id="extract-text-btn" class="btn btn-primary">
+              Extract from Transcript
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Extracted Fields & API Payload -->
+      <section class="panel" aria-labelledby="results-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="results-heading">2. Extracted Information &amp; API Payload</h2>
+            <p class="hint-text">Edit any extracted value directly or click a choice pill to adjust before calling the API.</p>
+          </div>
+          <span class="meta-badge" id="provider-badge">Provider: ollama</span>
+        </div>
+
+        <div id="fields-grid" class="fields-grid">
+          <!-- Populated dynamically from /api/config -->
+        </div>
+
+        <div class="payload-card">
+          <div class="payload-header">
+            <div>
+              <h3>API-Ready JSON Payload</h3>
+              <p class="hint-text">Live-synced with extracted &amp; edited values</p>
+            </div>
+            <div class="payload-actions">
+              <span class="copy-wrap">
+                <button
+                  type="button"
+                  id="copy-json-btn"
+                  class="btn btn-secondary copy-btn"
+                  aria-label="Copy API JSON payload"
+                >
+                  Copy JSON
+                </button>
+                <span id="copy-tip" class="copy-tip" role="status"></span>
+              </span>
+              <button type="button" id="simulate-api-btn" class="btn btn-success" disabled>
+                Simulate API Call
+              </button>
+            </div>
+          </div>
+          <pre tabindex="0"><code id="json-output">{
+  "status": "idle",
+  "data": {}
+}</code></pre>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="api-preview-dialog" closedby="any" aria-labelledby="api-dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <h1 id="api-dialog-title">API Request Ready</h1>
+        <form method="dialog">
+          <button type="submit" class="btn btn-ghost" aria-label="Close API preview dialog">Close</button>
+        </form>
+      </div>
+      <p class="dialog-lead">
+        All required fields are populated. The following payload is ready to be dispatched to your API endpoint:
+      </p>
+      <div class="endpoint-preview">
+        <span class="method-tag">POST</span>
+        <code>/api/tickets</code>
+      </div>
+      <pre tabindex="0"><code id="dialog-json-preview"></code></pre>
+      <form method="dialog" class="dialog-footer">
+        <button type="submit" class="btn btn-primary" autofocus>Done</button>
+      </form>
+    </div>
+  </dialog>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
